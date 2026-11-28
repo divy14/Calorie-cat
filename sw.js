@@ -1,6 +1,6 @@
 /* Offline support. Serves the saved copy instantly, then refreshes it in the
    background, so updates pushed to GitHub show up on the next app open. */
-var CACHE = 'calorie-cat-v2';
+var CACHE = 'calorie-cat-v3';
 var FILES = [
   './', './index.html', './app.js', './data.js', './xlsx.mini.min.js', './manifest.json',
   './icon-180.png', './icon-192.png', './icon-512.png',

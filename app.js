@@ -14,8 +14,23 @@ var INTENSITY = ['Light', 'Moderate', 'Vigorous'];
 
 var FOODS = window.FOOD_ROWS.trim().split('\n').map(function (line) {
   var p = line.split('|');
-  return { n: p[0], cat: CATS[p[1]], k: +p[2], u: p[3], w: p[4] || '', l: p[5] || '', a: p[6] || '' };
+  return { n: p[0], cat: CATS[p[1]], k: +p[2], u: p[3], w: p[4] || '', l: p[5] || '', a: p[6] || '', p: +p[7] || 0 };
 });
+/* protein shake builder: base liquids per 100 ml, add-ons per serving */
+var SHAKE_BASES = [
+  { id: 'water', label: 'Water', k: 0, p: 0 }, { id: 'toned', label: 'Toned milk', k: 58, p: 3.1 },
+  { id: 'full', label: 'Full cream milk', k: 66, p: 3.2 }, { id: 'skim', label: 'Skimmed milk', k: 35, p: 3.4 },
+  { id: 'almond', label: 'Almond milk', k: 15, p: 0.5 }, { id: 'soy', label: 'Soy milk', k: 45, p: 3.3 },
+  { id: 'oat', label: 'Oat milk', k: 45, p: 1 }
+];
+var SHAKE_SIZES = [200, 250, 350];
+var SHAKE_ADDONS = [
+  { id: 'banana', label: 'Banana', sub: '1 medium', k: 105, p: 1.3 }, { id: 'pb', label: 'Peanut butter', sub: '1 tbsp', k: 90, p: 3.8 },
+  { id: 'oats', label: 'Oats', sub: '2 tbsp', k: 75, p: 2.6 }, { id: 'honey', label: 'Honey', sub: '1 tsp', k: 21, p: 0 },
+  { id: 'chia', label: 'Chia seeds', sub: '1 tbsp', k: 60, p: 2 }, { id: 'almonds', label: 'Almonds', sub: '5 pieces', k: 35, p: 1.3 },
+  { id: 'dates', label: 'Dates', sub: '2 pieces', k: 45, p: 0.4 }, { id: 'cocoa', label: 'Cocoa powder', sub: '1 tsp', k: 10, p: 0.6 }
+];
+var POWDER_KCAL_PER_G_PROTEIN = 5;   // typical whey: ~24 g protein ≈ 120 kcal per scoop
 var WORKOUTS = window.WORKOUTS;
 
 /* ================= storage ================= */
@@ -24,6 +39,17 @@ function load() {
   try { var d = JSON.parse(localStorage.getItem(KEY)); if (d && d.days) return d; } catch (e) {}
   return { settings: null, weights: {}, days: {}, customFoods: [], customWorkouts: [], recent: [], liftUnit: 'kg', hideBanner: false };
 }
+(function migrateProtein() {
+  var byName = {}; FOODS.forEach(function (f) { byName[f.n] = f; });
+  Object.keys(db.days).forEach(function (k) {
+    db.days[k].food.forEach(function (e) {
+      if (e.protein != null) return;
+      var f = byName[e.name];
+      if (e.name === 'Protein shake' && e.grams) e.protein = round1(e.grams * 0.75);
+      else e.protein = f && e.grams != null ? round1(e.grams * f.p / 100) : 0;
+    });
+  });
+})();
 function save() { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) { toast('Could not save — storage full?'); } }
 if (navigator.storage && navigator.storage.persist) { navigator.storage.persist().catch(function () {}); }
 
@@ -59,7 +85,8 @@ function totals(key) {
   var d = getDay(key);
   var eaten = d.food.reduce(function (s, e) { return s + e.kcal; }, 0);
   var burnt = d.work.reduce(function (s, e) { return s + e.kcal; }, 0);
-  return { eaten: eaten, burnt: burnt, net: Math.max(0, eaten - burnt) };
+  var protein = d.food.reduce(function (s, e) { return s + (e.protein || 0); }, 0);
+  return { eaten: eaten, burnt: burnt, net: Math.max(0, eaten - burnt), protein: protein };
 }
 function limit() { return db.settings.goal + WIGGLE; }
 function pct(n) { return Math.max(0, Math.min(1, n / limit())) * 100; }
@@ -110,7 +137,13 @@ function bar(opts) {
     '<div class="between" style="align-items:baseline"><span class="eyebrow">Today</span><span class="bar-num">' + fmt(t.net) + '<small> / ' + fmt(lim) + ' kcal' + (opts.home ? '' : ' · ' + (over ? fmt(-left) + ' extra' : fmt(left) + ' left')) + '</small></span></div>' +
     '<div class="bar-wrap"><div class="track" role="progressbar" aria-valuemin="0" aria-valuemax="' + lim + '" aria-valuenow="' + Math.round(t.net) + '"><div class="ghost" id="barGhost"></div><div class="fill" id="barFill" style="width:' + pct(t.net) + '%;background:' + color + '"></div><div class="tick" style="left:' + (db.settings.goal / lim * 100) + '%"></div></div>' + FLAME + '</div>' +
     (opts.home ? '<div class="bar-stats"><span>Eaten <b>' + fmt(t.eaten) + '</b></span><span>Burnt <b>−' + fmt(t.burnt) + '</b></span><span>' + leftHtml + '</span></div><p class="bar-msg">' + msg + '</p>' : '') +
-    '</section>';
+    proteinBar(t) + '</section>';
+}
+function proteinBar(t) {
+  var goal = db.settings.protein, got = Math.round(t.protein), hit = got >= goal;
+  return '<div class="prot"><div class="between" style="align-items:baseline"><span class="eyebrow">Protein</span><span class="bar-num p-num">' + got + '<small> / ' + goal + ' g · ' +
+    (hit ? '<b style="color:var(--pink-ink)">goal hit!</b>' : (goal - got) + ' g to go') + '</small></span></div>' +
+    '<div class="bar-wrap p-wrap"><div class="track" role="progressbar" aria-label="Protein" aria-valuemin="0" aria-valuemax="' + goal + '" aria-valuenow="' + got + '"><div class="fill" style="width:' + Math.min(100, got / goal * 100) + '%;background:var(--pink)"></div></div></div></div>';
 }
 function burnFx(oldNet) {
   var fill = $('#barFill'), ghost = $('#barGhost'), flame = $('#barFlame');
@@ -159,7 +192,7 @@ document.addEventListener('visibilitychange', function () { if (!document.hidden
 
 function render() {
   var app = $('#app'), h = location.hash || '#/';
-  var needSetup = !db.settings || db.settings.month !== monthKey();
+  var needSetup = !db.settings || db.settings.month !== monthKey() || !db.settings.protein;
   if (needSetup || h === '#/setup') { app.innerHTML = viewSetup(needSetup); window.scrollTo(0, 0); return; }
   if (h === '#/food') app.innerHTML = viewFood();
   else if (h.indexOf('#/add/') === 0) { app.innerHTML = viewAdd(decodeURIComponent(h.slice(6))); afterAdd(); }
@@ -174,13 +207,13 @@ function viewSetup(isNew) {
   var s = db.settings, mk = monthKey();
   if (!setupUnit) setupUnit = s ? s.unit : 'kg';
   var w = s ? (setupUnit === 'lb' ? round1(s.weightKg / LB) : round1(s.weightKg)) : '';
-  var first = !s;
+  var first = !s, onlyProtein = s && s.month === mk && !s.protein;
   return '<div class="screen">' +
     (isNew ? '' : '<div class="row"><button class="iconbtn" data-act="home" aria-label="Back home">' + I.back + '</button></div>') +
     '<div class="setup-cat">' + cat('shades', 132) + '<div style="display:flex;flex-direction:column;gap:6px">' +
     '<span class="eyebrow" style="color:var(--pink-ink)">' + monthName(mk) + ' check-in</span>' +
-    '<h1>' + (first ? 'Hello! Let’s<br>set you up' : isNew ? 'New month,<br>new numbers' : 'Update your<br>numbers') + '</h1>' +
-    '<p class="muted" style="font-size:14px">Two quick things. I’ll ask again next month.</p></div></div>' +
+    '<h1>' + (first ? 'Hello! Let’s<br>set you up' : onlyProtein ? 'New: a<br>protein goal' : isNew ? 'New month,<br>new numbers' : 'Update your<br>numbers') + '</h1>' +
+    '<p class="muted" style="font-size:14px">' + (onlyProtein ? 'Add your daily protein target below.' : 'Three quick things. I’ll ask again next month.') + '</p></div></div>' +
     '<div class="card panel" style="padding:20px"><div class="field"><label for="sw">Your weight</label><div class="row" style="gap:8px">' +
     '<input id="sw" class="big-in" inputmode="decimal" placeholder="e.g. 60" value="' + w + '">' +
     '<div class="seg" role="group" aria-label="Weight unit"><button data-act="sunit" data-v="kg" class="' + (setupUnit === 'kg' ? 'on' : '') + '" aria-pressed="' + (setupUnit === 'kg') + '">kg</button><button data-act="sunit" data-v="lb" class="' + (setupUnit === 'lb' ? 'on' : '') + '" aria-pressed="' + (setupUnit === 'lb') + '">lb</button></div>' +
@@ -188,15 +221,19 @@ function viewSetup(isNew) {
     '<div class="card panel" style="padding:20px"><div class="field"><label for="sg">Daily calorie goal</label><div class="row" style="gap:8px">' +
     '<input id="sg" class="big-in" inputmode="numeric" placeholder="e.g. 1600" value="' + (s ? s.goal : '') + '"><span class="muted" style="font-weight:700;width:40px">kcal</span></div></div>' +
     '<p class="note" style="font-size:13px">Bar limit = goal <b style="color:var(--green-ink)">+50 kcal</b> wiggle room.</p></div>' +
+    '<div class="card panel" style="padding:20px"><div class="field"><label for="sp">Daily protein goal</label><div class="row" style="gap:8px">' +
+    '<input id="sp" class="big-in" inputmode="numeric" placeholder="e.g. 70" value="' + (s && s.protein ? s.protein : '') + '"><span class="muted" style="font-weight:700;width:40px">g</span></div></div>' +
+    '<p class="note" style="font-size:13px">Counted from what you eat. Shows as a second bar under calories.</p></div>' +
     '<button class="cta sticky" data-act="savesetup">Let’s go</button></div>';
 }
 function saveSetup() {
-  var wv = num($('#sw').value), gv = Math.round(num($('#sg').value));
+  var wv = num($('#sw').value), gv = Math.round(num($('#sg').value)), pv = Math.round(num($('#sp').value));
   var kg = setupUnit === 'lb' ? wv * LB : wv;
   if (!(kg >= 25 && kg <= 300)) return toast('Pop in a weight between 25 and 300 kg');
   if (!(gv >= 800 && gv <= 6000)) return toast('Pop in a goal between 800 and 6000 kcal');
+  if (!(pv >= 10 && pv <= 400)) return toast('Pop in a protein goal between 10 and 400 g');
   var mk = monthKey();
-  db.settings = { month: mk, weightKg: round1(kg), unit: setupUnit, goal: gv };
+  db.settings = { month: mk, weightKg: round1(kg), unit: setupUnit, goal: gv, protein: pv };
   db.weights[mk] = round1(kg);
   save(); setupUnit = null;
   go('#/');
@@ -233,7 +270,7 @@ function viewFood() {
     if (!items.length) html += '<p class="empty">Not logged yet — tap + to add</p>';
     items.forEach(function (e) {
       html += '<div class="item"><div class="row" style="flex-wrap:wrap;gap:4px 8px;min-width:0"><span class="nm">' + esc(e.name) + '</span><span class="chip">' + esc(e.portion) + '</span></div>' +
-        '<div class="row" style="gap:0"><span class="kc">' + fmt(e.kcal) + '</span><button class="x" data-act="delfood" data-id="' + e.id + '" aria-label="Delete ' + esc(e.name) + '">' + I.x + '</button></div></div>';
+        '<div class="row" style="gap:0"><span class="kc" style="text-align:right">' + fmt(e.kcal) + '<br><small class="pg">' + Math.round(e.protein || 0) + ' g protein</small></span><button class="x" data-act="delfood" data-id="' + e.id + '" aria-label="Delete ' + esc(e.name) + '">' + I.x + '</button></div></div>';
     });
     html += '</section>';
   });
@@ -299,9 +336,9 @@ function searchFoods(q, filter) {
   return scored.sort(function (a, b) { return b.sc - a.sc || a.f.n.length - b.f.n.length; }).slice(0, 40).map(function (x) { return x.f; });
 }
 function portionsFor(f) {
-  if (f.custom) return [{ label: f.label || '1 serving', g: null, kcal: f.kcal }];
+  if (f.custom) return [{ label: f.label || '1 serving', g: null, kcal: f.kcal, prot: 0 }];
   var unit = (f.u === 'C' || f.u === 'G') ? 'ml' : 'g';
-  function p(label, g) { return { label: label, g: g, unit: unit, kcal: g * f.k / 100 }; }
+  function p(label, g) { return { label: label, g: g, unit: unit, kcal: g * f.k / 100, prot: g * f.p / 100 }; }
   switch (f.u) {
     case 'B': return [p('Small bowl', 150), p('Medium bowl', 250), p('Large bowl', 350)];
     case 'S': return [p('Small plate', 200), p('Medium plate', 300), p('Large plate', 400)];
@@ -336,14 +373,14 @@ function renderChips() {
 }
 function renderAddBody() {
   var el = $('#addBody'); if (!el) return;
-  if (A.sel) { el.innerHTML = portionPanel(); return; }
+  if (A.sel) { el.innerHTML = A.sel.u === 'Q' ? shakePanel() : portionPanel(); return; }
   A.results = searchFoods(A.q, A.filter);
   var html = '';
   if (A.results.length) {
     html += '<div class="card results">' + (!A.q.terms.length && A.filter === 'All' ? '<div class="sec-label eyebrow">Recent</div>' : '') +
       A.results.map(function (f, i) {
         return '<button class="res" data-act="pickfood" data-i="' + i + '"><span style="min-width:0"><b>' + esc(f.n) + '</b><small>' + esc(f.cat) + '</small></span><span class="per">' +
-          (f.custom ? fmt(f.kcal) + ' / ' + esc(f.label) : fmt(f.k) + ' / 100 ' + ((f.u === 'C' || f.u === 'G') ? 'ml' : 'g')) + '</span></button>';
+          (f.u === 'Q' ? 'build it' : f.custom ? fmt(f.kcal) + ' / ' + esc(f.label) : fmt(f.k) + ' / 100 ' + ((f.u === 'C' || f.u === 'G') ? 'ml' : 'g')) + '</span></button>';
       }).join('') + '</div>';
   } else if (A.q.terms.length) {
     html += '<p class="muted" style="text-align:center;padding:10px 0">No match for “' + esc(A.q.terms.join(' ')) + '” yet.</p>';
@@ -364,13 +401,28 @@ function customFoodForm() {
 }
 function selectFood(f) {
   A.sel = f; A.exact = false; A.grams = '';
+  if (f.u === 'Q') { A.shake = { base: 'water', size: 1, powder: '', add: {} }; renderAddBody(); return; }
   A.idx = defaultIdx(f, A.q.size);
   A.qty = A.q.qty && A.q.qty > 0 ? A.q.qty : 1;
   if (A.q.grams && !f.custom) { A.exact = true; A.grams = A.q.grams; A.qty = 1; }
   renderAddBody();
 }
+function shakeTotals() {
+  var S = A.shake, b = SHAKE_BASES.filter(function (x) { return x.id === S.base; })[0], ml = SHAKE_SIZES[S.size];
+  var pw = Math.max(0, num(S.powder) || 0), k = b.k * ml / 100 + pw * POWDER_KCAL_PER_G_PROTEIN, p = b.p * ml / 100 + pw;
+  SHAKE_ADDONS.forEach(function (a) { if (S.add[a.id]) { k += a.k; p += a.p; } });
+  return { kcal: k, protein: p, powder: pw, base: b, ml: ml };
+}
+function currentFoodProtein() {
+  var f = A.sel; if (!f) return 0;
+  if (f.u === 'Q') return shakeTotals().protein;
+  if (A.exact) { var g = num(A.grams); return g > 0 ? g * f.p / 100 : 0; }
+  return portionsFor(f)[A.idx].prot * A.qty;
+}
+function addLabel(k) { return 'Add to ' + esc(A.sec.name) + ' · ≈ ' + fmt(k) + ' kcal · ' + Math.round(currentFoodProtein()) + ' g'; }
 function currentFoodKcal() {
   var f = A.sel; if (!f) return 0;
+  if (f.u === 'Q') { var t = shakeTotals(); return t.powder > 0 ? t.kcal : 0; }
   if (A.exact) { var g = num(A.grams); return g > 0 ? g * f.k / 100 : 0; }
   return portionsFor(f)[A.idx].kcal * A.qty;
 }
@@ -379,25 +431,46 @@ function portionPanel() {
   var f = A.sel, ps = portionsFor(f), unit = (f.u === 'C' || f.u === 'G') ? 'ml' : 'g';
   var opts = ps.map(function (p, i) {
     var on = !A.exact && i === A.idx;
-    return '<button class="opt' + (on ? ' on' : '') + '" data-act="psize" data-i="' + i + '" aria-pressed="' + on + '"><b>' + esc(p.label) + '</b><small>' + (p.g != null ? '≈ ' + p.g + ' ' + p.unit + ' · ' : '') + fmt(p.kcal) + ' kcal</small></button>';
+    return '<button class="opt' + (on ? ' on' : '') + '" data-act="psize" data-i="' + i + '" aria-pressed="' + on + '"><b>' + esc(p.label) + '</b><small>' + (p.g != null ? '≈ ' + p.g + ' ' + p.unit + ' · ' : '') + fmt(p.kcal) + ' kcal' + (f.custom ? '' : ' · ' + round1(p.prot) + ' g P') + '</small></button>';
   });
   if (!f.custom) opts.push('<button class="opt' + (A.exact ? ' on' : '') + '" data-act="pexact" aria-pressed="' + A.exact + '"><b>Exact amount</b><small>type ' + (unit === 'ml' ? 'ml' : 'grams') + '</small></button>');
   var k = currentFoodKcal();
   return '<div class="card panel">' +
-    '<div class="between"><span style="min-width:0"><b style="font-size:16px">' + esc(f.n) + '</b><br><small class="muted">' + esc(f.cat) + (f.custom ? '' : ' · ' + fmt(f.k) + ' kcal / 100 ' + unit) + '</small></span><button class="link" data-act="unpick">Change</button></div>' +
+    '<div class="between"><span style="min-width:0"><b style="font-size:16px">' + esc(f.n) + '</b><br><small class="muted">' + esc(f.cat) + (f.custom ? '' : ' · ' + fmt(f.k) + ' kcal · ' + round1(f.p) + ' g protein / 100 ' + unit) + '</small></span><button class="link" data-act="unpick">Change</button></div>' +
     '<div class="between"><h3 style="font-size:18px">How much?</h3><div class="row" style="gap:6px"><span class="bubble">smol or big?</span>' + cat('side', 34) + '</div></div>' +
     '<div class="grid2">' + opts.join('') + '</div>' +
     (A.exact ?
       '<div class="field"><label for="eg">Amount (' + unit + ')</label><input id="eg" data-in="grams" inputmode="decimal" value="' + esc(A.grams) + '" placeholder="e.g. 180"></div>' :
       '<div class="between"><span style="font-size:14px;font-weight:700">Quantity</span><div class="step"><button data-act="qminus" aria-label="Less">−</button><span>' + qtyStr(A.qty) + '</span><button data-act="qplus" aria-label="More">+</button></div></div>') +
     '<p class="note">Approximate — home recipes vary.</p></div>' +
-    '<button class="cta sticky" id="addBtn" data-act="addfood"' + (k > 0 ? '' : ' disabled') + '>Add to ' + esc(A.sec.name) + ' · ≈ ' + fmt(k) + ' kcal</button>';
+    '<button class="cta sticky" id="addBtn" data-act="addfood"' + (k > 0 ? '' : ' disabled') + '>' + addLabel(k) + '</button>';
+}
+function shakePanel() {
+  var S = A.shake, t = shakeTotals(), k = currentFoodKcal();
+  var bases = SHAKE_BASES.map(function (b) { var on = S.base === b.id; return '<button class="fchip' + (on ? ' on' : '') + '" data-act="sbase" data-v="' + b.id + '" aria-pressed="' + on + '">' + b.label + '</button>'; }).join('');
+  var sizes = SHAKE_SIZES.map(function (ml, i) { var on = S.size === i; return '<button class="opt' + (on ? ' on' : '') + '" data-act="ssize" data-i="' + i + '" aria-pressed="' + on + '" style="align-items:center"><b>' + ml + ' ml</b><small>' + ['Small', 'Regular', 'Large'][i] + '</small></button>'; }).join('');
+  var adds = SHAKE_ADDONS.map(function (a) { var on = !!S.add[a.id]; return '<button class="opt' + (on ? ' on' : '') + '" data-act="sadd" data-v="' + a.id + '" aria-pressed="' + on + '"><b>' + (on ? '✓ ' : '+ ') + a.label + '</b><small>' + a.sub + ' · ' + a.k + ' kcal</small></button>'; }).join('');
+  return '<div class="card panel">' +
+    '<div class="between"><span><b style="font-size:16px">Protein shake</b><br><small class="muted">Build it your way</small></span><button class="link" data-act="unpick">Change</button></div>' +
+    '<div class="field"><label for="spw">Protein from powder (g)</label><input id="spw" data-in="powder" inputmode="decimal" value="' + esc(S.powder) + '" placeholder="from the label, e.g. 24"></div>' +
+    '<div class="field"><span style="font-size:13px;font-weight:800">Mixed with</span><div class="chips" style="margin:0 -14px;padding:0 14px">' + bases + '</div></div>' +
+    '<div class="grid3">' + sizes + '</div>' +
+    '<div class="field"><span style="font-size:13px;font-weight:800">Add-ons</span><div class="grid2">' + adds + '</div></div>' +
+    '<p class="note" id="shakeNote">' + shakeNote(t) + '</p></div>' +
+    '<button class="cta sticky" id="addBtn" data-act="addfood"' + (k > 0 ? '' : ' disabled') + '>' + addLabel(k) + '</button>';
+}
+function shakeNote(t) {
+  return t.powder > 0 ? 'Total ≈ ' + Math.round(t.protein) + ' g protein (powder ' + round1(t.powder) + ' g + ' + round1(t.protein - t.powder) + ' g from ' + (t.base.id === 'water' ? 'add-ons' : 'milk & add-ons') + '). Powder calories estimated at ~5 kcal per g of protein.' : 'Enter the protein from your powder to continue.';
 }
 function addFood() {
-  var f = A.sel, k = Math.round(currentFoodKcal());
-  if (!(k > 0)) return toast('Pick an amount first');
+  var f = A.sel, k = Math.round(currentFoodKcal()), prot = round1(currentFoodProtein());
+  if (!(k > 0)) return toast(f.u === 'Q' ? 'Add the protein from your powder' : 'Pick an amount first');
   var portion, grams = null, unit = (f.u === 'C' || f.u === 'G') ? 'ml' : 'g';
-  if (A.exact) { grams = num(A.grams); portion = fmt(grams) + ' ' + unit; }
+  if (f.u === 'Q') {
+    var t = shakeTotals(), adds = SHAKE_ADDONS.filter(function (a) { return A.shake.add[a.id]; }).map(function (a) { return a.label.toLowerCase(); });
+    portion = round1(t.powder) + ' g powder protein · ' + t.base.label.toLowerCase() + ' ' + t.ml + ' ml' + (adds.length ? ' + ' + adds.join(', ') : '');
+    grams = t.ml; unit = 'ml';
+  } else if (A.exact) { grams = num(A.grams); portion = fmt(grams) + ' ' + unit; }
   else {
     var p = portionsFor(f)[A.idx];
     portion = (A.qty === 1 ? '' : qtyStr(A.qty) + ' × ') + p.label.charAt(0).toLowerCase() + p.label.slice(1);
@@ -405,11 +478,11 @@ function addFood() {
     if (p.g != null) grams = Math.round(p.g * A.qty);
   }
   var d = getDay(), now = Date.now();
-  d.food.push({ id: uid(), ts: now, sec: A.sec.id, meal: A.sec.name, name: f.n, portion: portion, grams: grams, unit: f.custom ? '' : unit, kcal: k });
+  d.food.push({ id: uid(), ts: now, sec: A.sec.id, meal: A.sec.name, name: f.n, portion: portion, grams: grams, unit: f.custom ? '' : unit, kcal: k, protein: prot });
   db.recent = [f.n].concat(db.recent.filter(function (n) { return n !== f.n; })).slice(0, 12);
   save();
   go('#/food');
-  toast(pick(['Added', 'Logged, nom nom', 'Yum, added'], String(now)) + ' · ' + fmt(k) + ' kcal');
+  toast(pick(['Added', 'Logged, nom nom', 'Yum, added'], String(now)) + ' · ' + fmt(k) + ' kcal · ' + Math.round(prot) + ' g protein');
 }
 
 /* ================= workout ================= */
@@ -547,7 +620,7 @@ function exportExcel() {
   keys.forEach(function (k) {
     var d = db.days[k], label = fmtDay(k, true);
     d.food.slice().sort(function (a, b) { return a.ts - b.ts; }).forEach(function (e) {
-      food.push({ 'Date': label, 'Time': fmtTime(e.ts), 'Meal': e.meal, 'Food': e.name, 'Portion': e.portion, 'Approx amount': e.grams != null ? e.grams + ' ' + (e.unit || 'g') : '', 'Calories (kcal)': e.kcal });
+      food.push({ 'Date': label, 'Time': fmtTime(e.ts), 'Meal': e.meal, 'Food': e.name, 'Portion': e.portion, 'Approx amount': e.grams != null ? e.grams + ' ' + (e.unit || 'g') : '', 'Calories (kcal)': e.kcal, 'Protein (g)': round1(e.protein || 0) });
     });
     d.work.slice().sort(function (a, b) { return a.ts - b.ts; }).forEach(function (e) {
       work.push({ 'Date': label, 'Time': fmtTime(e.ts), 'Workout': e.name, 'Details': e.detail, 'Calories burnt (kcal)': e.kcal });
@@ -555,8 +628,8 @@ function exportExcel() {
   });
   if (!food.length && !work.length) return toast('Nothing to export yet');
   var wb = XLSX.utils.book_new();
-  var ws1 = XLSX.utils.json_to_sheet(food, { header: ['Date', 'Time', 'Meal', 'Food', 'Portion', 'Approx amount', 'Calories (kcal)'] });
-  ws1['!cols'] = [{ wch: 18 }, { wch: 9 }, { wch: 11 }, { wch: 26 }, { wch: 22 }, { wch: 14 }, { wch: 15 }];
+  var ws1 = XLSX.utils.json_to_sheet(food, { header: ['Date', 'Time', 'Meal', 'Food', 'Portion', 'Approx amount', 'Calories (kcal)', 'Protein (g)'] });
+  ws1['!cols'] = [{ wch: 18 }, { wch: 9 }, { wch: 11 }, { wch: 26 }, { wch: 30 }, { wch: 14 }, { wch: 15 }, { wch: 12 }];
   var ws2 = XLSX.utils.json_to_sheet(work, { header: ['Date', 'Time', 'Workout', 'Details', 'Calories burnt (kcal)'] });
   ws2['!cols'] = [{ wch: 18 }, { wch: 9 }, { wch: 26 }, { wch: 34 }, { wch: 20 }];
   XLSX.utils.book_append_sheet(wb, ws1, 'Food');
@@ -624,6 +697,9 @@ document.addEventListener('click', function (e) {
     case 'pickfood': selectFood(A.results[+b.dataset.i]); break;
     case 'unpick': A.sel = null; renderAddBody(); var qi = $('#q'); if (qi) qi.focus(); break;
     case 'psize': A.exact = false; A.idx = +b.dataset.i; renderAddBody(); break;
+    case 'sbase': A.shake.base = b.dataset.v; renderAddBody(); break;
+    case 'ssize': A.shake.size = +b.dataset.i; renderAddBody(); break;
+    case 'sadd': A.shake.add[b.dataset.v] = !A.shake.add[b.dataset.v]; renderAddBody(); break;
     case 'pexact': A.exact = true; renderAddBody(); var eg = $('#eg'); if (eg) eg.focus(); break;
     case 'qminus': A.qty = Math.max(0.5, A.qty - (A.qty <= 1 ? 0.5 : 1)); renderAddBody(); break;
     case 'qplus': A.qty = A.qty < 1 ? 1 : A.qty + 1; renderAddBody(); break;
@@ -662,9 +738,11 @@ document.addEventListener('click', function (e) {
 document.addEventListener('input', function (e) {
   var k = e.target.dataset && e.target.dataset.in; if (!k) return;
   if (k === 'q') { A.raw = e.target.value; A.q = parseQuery(A.raw); A.sel = null; A.custom = false; renderAddBody(); }
-  else if (k === 'grams') {
-    A.grams = e.target.value; var kc = currentFoodKcal(), b = $('#addBtn');
-    if (b) { b.disabled = !(kc > 0); b.textContent = 'Add to ' + A.sec.name + ' · ≈ ' + fmt(kc) + ' kcal'; }
+  else if (k === 'grams' || k === 'powder') {
+    if (k === 'grams') A.grams = e.target.value; else A.shake.powder = e.target.value;
+    var kc = currentFoodKcal(), b = $('#addBtn'), n = $('#shakeNote');
+    if (b) { b.disabled = !(kc > 0); b.innerHTML = addLabel(kc); }
+    if (n) n.textContent = shakeNote(shakeTotals());
   }
   else if (k === 'wq') { W.raw = e.target.value; W.sel = null; W.custom = false; renderWBody(); }
   else if (k.indexOf('w-') === 0) { W.inp[k.slice(2)] = e.target.value; updateEstimate(); }
