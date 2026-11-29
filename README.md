@@ -12,7 +12,7 @@ Open the link in **Safari**, then tap **Share → Add to Home Screen → Add**. 
 
 ## How it works
 - The day and the calorie bar reset at **3 am**. The bar shows food eaten minus calories burnt, with a limit of the goal + 50 kcal.
-- A **protein bar** sits under the calorie bar. Protein is counted automatically from every food (each library item has protein per 100 g). Custom foods count as 0 g. The **Protein shake** item lets you enter the powder's protein in grams, pick water or a milk, choose a size and add extras.
+- A **protein bar** sits under the calorie bar. Protein is counted automatically from every food (each library item has protein per 100 g). Foods added with "Add your own" take their protein (optional) from the same form as the calories. The **Protein shake** item lets you enter the powder's protein in grams, pick water or a milk, choose a size and add extras.
 - Weight, calorie goal and protein goal are asked once a month. Tap the goal on the home screen to change them any time.
 - Calories burnt by walking and running use the ACSM treadmill equations (speed + incline). Other cardio uses MET values. Strength exercises combine time, MET and the work done lifting the weight. All results are estimates.
 - **Excel** creates `calorie-log-YYYY-MM-DD.xlsx` with two sheets: Food (with calories and protein) and Workout. It also works as a backup.

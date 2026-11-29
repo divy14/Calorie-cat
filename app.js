@@ -307,7 +307,7 @@ function parseQuery(raw) {
   return out;
 }
 function allFoods() {
-  return FOODS.concat(db.customFoods.map(function (f) { return { n: f.n, cat: 'My foods', custom: true, kcal: f.kcal, label: f.label, a: '' }; }));
+  return FOODS.concat(db.customFoods.map(function (f) { return { n: f.n, cat: 'My foods', custom: true, kcal: f.kcal, prot: f.protein || 0, label: f.label, a: '' }; }));
 }
 function matchTerm(hay, t) {
   if (hay.indexOf(t) >= 0) return true;
@@ -336,7 +336,7 @@ function searchFoods(q, filter) {
   return scored.sort(function (a, b) { return b.sc - a.sc || a.f.n.length - b.f.n.length; }).slice(0, 40).map(function (x) { return x.f; });
 }
 function portionsFor(f) {
-  if (f.custom) return [{ label: f.label || '1 serving', g: null, kcal: f.kcal, prot: 0 }];
+  if (f.custom) return [{ label: f.label || '1 serving', g: null, kcal: f.kcal, prot: f.prot || 0 }];
   var unit = (f.u === 'C' || f.u === 'G') ? 'ml' : 'g';
   function p(label, g) { return { label: label, g: g, unit: unit, kcal: g * f.k / 100, prot: g * f.p / 100 }; }
   switch (f.u) {
@@ -380,7 +380,7 @@ function renderAddBody() {
     html += '<div class="card results">' + (!A.q.terms.length && A.filter === 'All' ? '<div class="sec-label eyebrow">Recent</div>' : '') +
       A.results.map(function (f, i) {
         return '<button class="res" data-act="pickfood" data-i="' + i + '"><span style="min-width:0"><b>' + esc(f.n) + '</b><small>' + esc(f.cat) + '</small></span><span class="per">' +
-          (f.u === 'Q' ? 'build it' : f.custom ? fmt(f.kcal) + ' / ' + esc(f.label) : fmt(f.k) + ' / 100 ' + ((f.u === 'C' || f.u === 'G') ? 'ml' : 'g')) + '</span></button>';
+          (f.u === 'Q' ? 'build it' : f.custom ? fmt(f.kcal) + ' kcal · ' + round1(f.prot || 0) + ' g P / ' + esc(f.label) : fmt(f.k) + ' / 100 ' + ((f.u === 'C' || f.u === 'G') ? 'ml' : 'g')) + '</span></button>';
       }).join('') + '</div>';
   } else if (A.q.terms.length) {
     html += '<p class="muted" style="text-align:center;padding:10px 0">No match for “' + esc(A.q.terms.join(' ')) + '” yet.</p>';
@@ -396,7 +396,8 @@ function customFoodForm() {
   return '<div class="card panel"><h3 style="font-size:18px">Add your own food</h3>' +
     '<div class="field"><label for="cfn">Name</label><input id="cfn" value="' + esc(guess ? guess.charAt(0).toUpperCase() + guess.slice(1) : '') + '" placeholder="e.g. Mom’s veg cutlet"></div>' +
     '<div class="grid2"><div class="field"><label for="cfk">Calories</label><input id="cfk" inputmode="numeric" placeholder="kcal"></div>' +
-    '<div class="field"><label for="cfl">For</label><input id="cfl" value="1 serving"></div></div>' +
+    '<div class="field"><label for="cfp">Protein</label><input id="cfp" inputmode="decimal" placeholder="g (optional)"></div></div>' +
+    '<div class="field"><label for="cfl">For</label><input id="cfl" value="1 serving"></div>' +
     '<button class="cta" data-act="savecustomfood">Save to my foods</button></div>';
 }
 function selectFood(f) {
@@ -431,7 +432,7 @@ function portionPanel() {
   var f = A.sel, ps = portionsFor(f), unit = (f.u === 'C' || f.u === 'G') ? 'ml' : 'g';
   var opts = ps.map(function (p, i) {
     var on = !A.exact && i === A.idx;
-    return '<button class="opt' + (on ? ' on' : '') + '" data-act="psize" data-i="' + i + '" aria-pressed="' + on + '"><b>' + esc(p.label) + '</b><small>' + (p.g != null ? '≈ ' + p.g + ' ' + p.unit + ' · ' : '') + fmt(p.kcal) + ' kcal' + (f.custom ? '' : ' · ' + round1(p.prot) + ' g P') + '</small></button>';
+    return '<button class="opt' + (on ? ' on' : '') + '" data-act="psize" data-i="' + i + '" aria-pressed="' + on + '"><b>' + esc(p.label) + '</b><small>' + (p.g != null ? '≈ ' + p.g + ' ' + p.unit + ' · ' : '') + fmt(p.kcal) + ' kcal · ' + round1(p.prot) + ' g P</small></button>';
   });
   if (!f.custom) opts.push('<button class="opt' + (A.exact ? ' on' : '') + '" data-act="pexact" aria-pressed="' + A.exact + '"><b>Exact amount</b><small>type ' + (unit === 'ml' ? 'ml' : 'grams') + '</small></button>');
   var k = currentFoodKcal();
@@ -706,12 +707,13 @@ document.addEventListener('click', function (e) {
     case 'addfood': addFood(); break;
     case 'customfood': A.custom = true; renderAddBody(); break;
     case 'savecustomfood': {
-      var nm = $('#cfn').value.trim(), kc = Math.round(num($('#cfk').value)), lb = $('#cfl').value.trim() || '1 serving';
+      var nm = $('#cfn').value.trim(), kc = Math.round(num($('#cfk').value)), lb = $('#cfl').value.trim() || '1 serving', pt = $('#cfp').value.trim() === '' ? 0 : round1(num($('#cfp').value));
       if (!nm) return toast('Give it a name');
       if (!(kc > 0)) return toast('Add the calories');
-      db.customFoods = db.customFoods.filter(function (f) { return f.n !== nm; }).concat([{ n: nm, kcal: kc, label: lb }]);
+      if (!(pt >= 0 && pt <= 300)) return toast('Protein should be between 0 and 300 g');
+      db.customFoods = db.customFoods.filter(function (f) { return f.n !== nm; }).concat([{ n: nm, kcal: kc, protein: pt, label: lb }]);
       save(); A.custom = false;
-      selectFood({ n: nm, cat: 'My foods', custom: true, kcal: kc, label: lb, a: '' });
+      selectFood({ n: nm, cat: 'My foods', custom: true, kcal: kc, prot: pt, label: lb, a: '' });
       break;
     }
     case 'wfilter': W.filter = b.dataset.v; W.sel = null; renderWChips(); renderWBody(); break;
