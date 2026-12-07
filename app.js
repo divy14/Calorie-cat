@@ -197,6 +197,7 @@ function render() {
   if (h === '#/food') app.innerHTML = viewFood();
   else if (h.indexOf('#/add/') === 0) { app.innerHTML = viewAdd(decodeURIComponent(h.slice(6))); afterAdd(); }
   else if (h === '#/workout') { app.innerHTML = viewWorkout(); afterWorkout(); }
+  else if (h === '#/plan') { app.innerHTML = viewPlan(); afterPlan(); }
   else app.innerHTML = viewHome();
   window.scrollTo(0, 0);
 }
@@ -250,15 +251,21 @@ function viewHome() {
     '<section class="card hello"><div><h1>Hello<span style="color:var(--pink)">!</span></h1>' +
     '<button class="goal-link" data-act="setup" aria-label="Edit weight and goal">Goal today · <u>' + fmt(db.settings.goal) + ' kcal</u><br>+50 wiggle room</button></div>' + cat('happy', 112) + '</section>' +
     '<nav class="tiles">' +
-    '<button class="tile" data-act="food" style="background:var(--pink-soft)"><span class="ic" style="color:var(--pink-ink)">' + I.bowl + '</span><span><b>Food</b><small>' + (d.food.length ? meals + (meals === 1 ? ' meal' : ' meals') + ' · ' + fmt(totals().eaten) + ' kcal' : 'Nothing yet') + '</small></span></button>' +
-    '<button class="tile" data-act="workout" style="background:var(--green-soft)"><span class="ic" style="color:var(--green-ink)">' + I.dumbbell + '</span><span><b>Workout</b><small>' + (d.work.length ? d.work.length + ' today · −' + fmt(totals().burnt) + ' kcal' : 'Nothing yet') + '</small></span></button>' +
-    '</nav><div style="margin-top:auto;padding-top:46px">' + bar({ home: true }) + '</div></div>';
+    '<button class="tile" data-act="food" style="background:var(--pink-soft)"><img class="tile-img" src="img-food.jpg" alt=""><span><b>Food</b><small>' + (d.food.length ? meals + (meals === 1 ? ' meal' : ' meals') + ' · ' + fmt(totals().eaten) + ' kcal' : 'Nothing yet') + '</small></span></button>' +
+    '<button class="tile" data-act="workout" style="background:var(--green-soft)"><img class="tile-img" src="img-workout.jpg" alt=""><span><b>Workout</b><small>' + (d.work.length ? d.work.length + ' today · −' + fmt(totals().burnt) + ' kcal' : 'Nothing yet') + '</small></span></button>' +
+    '</nav>' + planTile() + '<div style="margin-top:auto;padding-top:46px">' + bar({ home: true }) + '</div></div>';
+}
+function planTile() {
+  var d = todayAbbr(), pr = planProgress(d);
+  return '<button class="tile wide" data-act="plan" style="background:var(--teal-soft)"><img class="tile-img" src="img-plan.jpg" alt="">' +
+    '<span style="flex:1;min-width:0"><b>Workout plan</b><small>' + DAY_FULL[d] + ' · ' + esc(dayFocus(d)) + '</small>' +
+    (pr.total ? '<small class="plan-prog">' + pr.done + ' of ' + pr.total + ' done</small>' : '') + '</span></button>';
 }
 
 /* ================= food log ================= */
 function viewFood() {
   var d = getDay(), secs = sortedSections(d);
-  var html = '<div class="screen">' + header('Food', fmtDay(dayKey()), cat('happy', 48), 'u ate? proud') ;
+  var html = '<div class="screen">' + header('Food', fmtDay(dayKey()), '<img class="hcat" src="img-food.jpg" alt="">', 'u ate? proud') ;
   secs.forEach(function (s) {
     var items = d.food.filter(function (e) { return e.sec === s.id; }).sort(function (a, b) { return a.ts - b.ts; });
     var tot = items.reduce(function (a, e) { return a + e.kcal; }, 0);
@@ -492,7 +499,7 @@ function viewWorkout() {
   var d = getDay(), items = d.work.slice().sort(function (a, b) { return a.ts - b.ts; });
   var burnt = items.reduce(function (s, e) { return s + e.kcal; }, 0);
   W = { raw: '', filter: 'All', sel: null, inp: {}, results: [], custom: false };
-  var html = '<div class="screen">' + header('Workout', 'Body weight · ' + showWeight() + ' (' + monthName(db.settings.month).slice(0, 3) + ')', cat('gym', 56), '');
+  var html = '<div class="screen">' + header('Workout', 'Body weight · ' + showWeight() + ' (' + monthName(db.settings.month).slice(0, 3) + ')', '<img class="hcat" src="img-workout.jpg" alt="">', '');
   html += '<section class="card meal"><div class="between" style="padding-bottom:4px"><h2>Done today</h2><span style="font-size:14px;font-weight:800;color:var(--green-ink)">−' + fmt(burnt) + ' kcal</span></div>';
   if (!items.length) html += '<p class="empty">Nothing yet — search below to log one</p>';
   items.forEach(function (e) {
@@ -614,6 +621,216 @@ function logWorkout(name, detail, k) {
   toast(pick(['Zoomies achieved', 'Gym cat approves', 'Burn, baby, burn', 'Look at you go'], String(now)) + ' · −' + fmt(k) + ' kcal');
 }
 
+
+/* ================= workout plan (from her Google Sheet) ================= */
+var DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+var DAY_FULL = { Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday', Fri: 'Friday', Sat: 'Saturday', Sun: 'Sunday' };
+function todayAbbr() { var p = dayKey().split('-'); return DAYS[(new Date(+p[0], +p[1] - 1, +p[2]).getDay() + 6) % 7]; }
+function parseCSV(text) {
+  var rows = [], row = [], f = '', q = false, i, c;
+  for (i = 0; i < text.length; i++) {
+    c = text[i];
+    if (q) { if (c === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
+    else if (c === '"') q = true;
+    else if (c === ',') { row.push(f); f = ''; }
+    else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(f); rows.push(row); row = []; f = ''; }
+    else f += c;
+  }
+  if (f !== '' || row.length) { row.push(f); rows.push(row); }
+  return rows;
+}
+var LIB = {}; WORKOUTS.forEach(function (w) { LIB[w.n] = w; });
+var PLAN_MATCH = [
+  [/pullover/, { t: 'lift', rom: 0.6, met: 3.5 }], [/\bfl(y|ies|ye)\b/, 'Cable fly'],
+  [/dead ?bug/, { t: 'bw', rom: 0.2, bw: 0.3, met: 3, s: 2 }], [/shoulder tap/, { t: 'bw', rom: 0.1, bw: 0.3, met: 3.8, s: 1.5 }],
+  [/incline push/, { t: 'bw', rom: 0.3, bw: 0.5, met: 3.5, s: 3 }], [/side plank/, 'Side plank'], [/plank/, 'Plank'], [/wall sit/, 'Wall sit'],
+  [/arnold/, 'Arnold press'], [/shoulder press|overhead press/, 'Shoulder press'], [/chest press|bench press/, 'Dumbbell chest press'],
+  [/lat pull/, 'Lat pulldown'], [/cable row/, 'Seated cable row'], [/barbell.*row/, 'Barbell row'], [/upright row/, 'Upright row'], [/row/, 'Dumbbell row'],
+  [/hammer curl/, 'Hammer curl'], [/leg curl/, 'Leg curl'], [/curl/, 'Bicep curl'], [/lateral raise/, 'Lateral raise'], [/front raise/, 'Front raise'],
+  [/overhead tricep|tricep extension/, 'Overhead tricep extension'], [/kickback/, 'Tricep kickbacks'], [/pushdown/, 'Tricep pushdown'],
+  [/leg press/, 'Leg press'], [/leg extension/, 'Leg extension'], [/step.?up/, 'Step-ups'], [/calf raise/, 'Calf raises'], [/lunge/, 'Lunges'],
+  [/squat/, 'Goblet squat'], [/hip thrust|glute bridge/, 'Hip thrust'], [/deadlift/, 'Deadlift'],
+  [/mountain climber/, 'Mountain climbers'], [/bicycle crunch/, 'Bicycle crunches'], [/crunch/, 'Crunches'], [/push.?up/, 'Push-ups'],
+  [/burpee/, 'Burpees'], [/jumping jack/, 'Jumping jacks'], [/russian twist/, 'Russian twists'], [/leg raise/, 'Leg raises'], [/pull.?up|chin.?up/, 'Pull-ups']
+];
+function planParams(name, hold) {
+  var n = name.toLowerCase();
+  for (var i = 0; i < PLAN_MATCH.length; i++) {
+    if (!PLAN_MATCH[i][0].test(n)) continue;
+    var m = PLAN_MATCH[i][1], w = typeof m === 'string' ? LIB[m] : m;
+    if (w && (hold ? w.t === 'hold' : w.t !== 'hold')) return w;
+    break;
+  }
+  return hold ? { t: 'hold', met: 3.8 } : { t: 'lift', rom: 0.4, met: 3.5 };
+}
+var CARDIO = {
+  incline: { label: 'Incline walk', speed: 5, incline: 5 }, walk: { label: 'Walk', speed: 4.5, incline: 0 },
+  cycle: { label: 'Cycling', met: 6.8 }, elliptical: { label: 'Elliptical', met: 5 }, swim: { label: 'Swimming', met: 8.3 },
+  dance: { label: 'Dance', met: 4.5 }, other: { label: 'Other cardio', met: 5 }
+};
+function parsePlan(csv) {
+  var plan = {}, cur = null;
+  DAYS.forEach(function (d) { plan[d] = { focus: '', title: '', cardio: '', ex: [] }; });
+  parseCSV(csv).forEach(function (r) {
+    var a = (r[0] || '').trim(), sr = (r[1] || '').trim(), dcol = (r[5] || '').trim();
+    var d3 = dcol.slice(0, 1).toUpperCase() + dcol.slice(1, 3).toLowerCase();
+    if (plan[d3] && dcol.length <= 9) { plan[d3].focus = (r[6] || '').trim(); plan[d3].cardio = (r[7] || '').trim(); }
+    var m = a.match(/^(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b\s*[:\-–]?\s*(.*)$/i);
+    if (m && !sr) { cur = m[1].slice(0, 1).toUpperCase() + m[1].slice(1, 3).toLowerCase(); plan[cur].title = m[2].trim(); return; }
+    if (!cur || !a || /^exercise$/i.test(a)) return;
+    var core = /^core\s*:\s*/i.test(a), raw = a.replace(/^core\s*:\s*/i, '');
+    var note = (raw.match(/\(([^)]*)\)/) || ['', ''])[1], name = raw.replace(/\s*\([^)]*\)\s*/g, ' ').trim();
+    var nums = sr.match(/\d+(\.\d+)?/g) || [], hold = /\bsec|\bseconds?\b|\d\s*s\b/i.test(sr);
+    var link = (r[2] || '').trim();
+    plan[cur].ex.push({
+      key: cur + '|' + a, name: name, note: note, core: core, sr: sr, link: /^https:\/\//i.test(link) ? link : '',
+      hold: hold, each: /each/i.test(sr), sets: +nums[0] || 3, reps: hold ? 0 : (+nums[1] || 10), secs: hold ? (+nums[1] || 30) : 0,
+      w: planParams(name, hold)
+    });
+  });
+  DAYS.forEach(function (d) {
+    var day = plan[d], t = (day.cardio + ' ' + day.focus).toLowerCase(), m = day.cardio.match(/\d+/);
+    day.cmins = m ? +m[0] : 20;
+    day.ctype = /incline/.test(day.cardio.toLowerCase()) ? 'incline' : /walk/.test(t) ? 'walk' : /swim/.test(t) ? 'swim' : /cycl|bike/.test(t) ? 'cycle' : /dance|zumba/.test(t) ? 'dance' : 'other';
+  });
+  return plan;
+}
+function planCount(p) { return DAYS.reduce(function (s, d) { return s + p[d].ex.length; }, 0); }
+var planCsv = (db.plan && db.plan.csv) || window.PLAN_CSV, PLAN = parsePlan(planCsv), planSyncing = false;
+if (!planCount(PLAN)) { planCsv = window.PLAN_CSV; PLAN = parsePlan(planCsv); }
+db.planEdits = db.planEdits || {};
+function syncPlan(manual) {
+  if (planSyncing || !window.fetch || !window.PLAN_SHEET_CSV_URL) return;
+  planSyncing = true;
+  var ctl = window.AbortController ? new AbortController() : null, to = setTimeout(function () { if (ctl) ctl.abort(); }, 10000);
+  fetch(window.PLAN_SHEET_CSV_URL + '&t=' + Date.now(), { cache: 'no-store', signal: ctl ? ctl.signal : undefined })
+    .then(function (r) { if (!r.ok) throw new Error('http'); return r.text(); })
+    .then(function (txt) {
+      var p = parsePlan(txt); if (!planCount(p)) throw new Error('empty');
+      var changed = txt !== planCsv; planCsv = txt; PLAN = p; db.plan = { csv: txt, at: Date.now() }; save();
+      if (manual) toast(changed ? 'Plan updated from your sheet' : 'Plan is up to date');
+      refreshPlanUI(changed);
+    })
+    .catch(function () { if (manual) toast('Couldn’t reach the sheet — using the saved plan'); })
+    .then(function () { clearTimeout(to); planSyncing = false; });
+}
+function refreshPlanUI(changed) {
+  var h = location.hash || '#/', busy = document.activeElement && /INPUT|SELECT/.test(document.activeElement.tagName);
+  if (busy) return;
+  if (h === '#/plan') { var s = $('#planSync'); if (s) s.textContent = planSyncText(); if (changed) renderPlanBody(); }
+  else if ((h === '#/' || h === '') && changed) render();
+}
+function planSyncText() { return db.plan && db.plan.at ? 'From your sheet · synced ' + (dayKey(new Date(db.plan.at)) === dayKey() ? fmtTime(db.plan.at) : fmtDay(dayKey(new Date(db.plan.at)))) : 'From your Gym sheet'; }
+function exVals(ex) {
+  var e = db.planEdits[ex.key] || {};
+  return { sets: e.sets != null ? e.sets : String(ex.sets), reps: e.reps != null ? e.reps : String(ex.reps), secs: e.secs != null ? e.secs : String(ex.secs), wt: e.wt != null ? e.wt : '', unit: e.unit || db.liftUnit || 'kg' };
+}
+function cardioVals(d) { var e = db.planEdits[d + '|cardio'] || {}; return { mins: e.mins != null ? e.mins : String(PLAN[d].cmins), type: e.type || PLAN[d].ctype }; }
+function exKcal(ex, v) {
+  var w = ex.w, kg = weightKg(), sets = num(v.sets), mult = ex.each ? 2 : 1, k;
+  if (!(sets > 0)) return 0;
+  if (ex.hold) k = w.met * kg * num(v.secs) * sets * mult / 3600;
+  else {
+    var total = num(v.reps) * sets * mult;
+    var load = w.t === 'bw' ? w.bw * kg : (num(v.wt) || 0) * (v.unit === 'lb' ? LB : 1);
+    k = w.met * kg * total * (w.s || 4) / 3600 + 2 * kg * sets * 60 / 3600 + Math.max(0, load) * 9.81 * w.rom * total / 4184 / 0.25;
+  }
+  return isFinite(k) && k > 0 ? Math.max(1, Math.round(k)) : 0;
+}
+function cardioKcal(v) {
+  var c = CARDIO[v.type] || CARDIO.other, mins = num(v.mins), kg = weightKg(), k;
+  if (c.speed) { var S = c.speed * 1000 / 60, G = c.incline / 100; k = (0.1 * S + 1.8 * S * G + 3.5) * kg / 1000 * 5 * mins; }
+  else k = c.met * kg * mins / 60;
+  return isFinite(k) && k > 0 ? Math.round(k) : 0;
+}
+function exDetail(ex, v) {
+  var side = ex.each ? ' each side' : '';
+  if (ex.hold) return 'Plan · ' + num(v.secs) + ' s' + side + ' × ' + num(v.sets) + ' sets';
+  return 'Plan · ' + (ex.w.t !== 'bw' && num(v.wt) > 0 ? num(v.wt) + ' ' + v.unit + ' × ' : '') + num(v.reps) + ' reps' + side + ' × ' + num(v.sets) + ' sets';
+}
+function planEntry(key) { var w = getDay().work; for (var i = 0; i < w.length; i++) if (w[i].plan === key) return w[i]; return null; }
+var PL = { day: null };
+function viewPlan() {
+  if (!PL.day) PL.day = todayAbbr();
+  return '<div class="screen">' + header('Workout plan', '<span id="planSync">' + planSyncText() + '</span>', '<img class="hcat" src="img-plan.jpg" alt="">', '') +
+    '<div class="chips" id="pdays"></div><div id="planBody" style="display:flex;flex-direction:column;gap:14px"></div>' +
+    '<div class="sticky" id="barSlot">' + bar({}) + '</div></div>';
+}
+function afterPlan() { renderPlanDays(); renderPlanBody(); }
+function renderPlanDays() {
+  var today = todayAbbr();
+  $('#pdays').innerHTML = DAYS.map(function (d) {
+    var on = PL.day === d;
+    return '<button class="fchip' + (on ? ' on' : '') + '" data-act="pday" data-v="' + d + '" aria-pressed="' + on + '">' + d + (d === today ? ' <span class="today-dot" aria-label="today"></span>' : '') + '</button>';
+  }).join('');
+}
+function planProgress(d) {
+  var day = PLAN[d], total = day.ex.length + (day.cardio ? 1 : 0), done = 0, kc = 0;
+  day.ex.forEach(function (ex) { var e = planEntry(ex.key); if (e) { done++; kc += e.kcal; } });
+  if (day.cardio) { var c = planEntry(d + '|cardio'); if (c) { done++; kc += c.kcal; } }
+  return { total: total, done: done, kcal: kc };
+}
+function dayFocus(d) { return PLAN[d].title || PLAN[d].focus || 'No plan'; }
+var TICK = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+function renderPlanBody() {
+  var el = $('#planBody'); if (!el) return;
+  var d = PL.day, day = PLAN[d], pr = planProgress(d), html = '';
+  var rest = /^rest\b/i.test(day.focus) && !day.ex.length;
+  html += '<section class="card panel"><span class="eyebrow">' + DAY_FULL[d] + (d === todayAbbr() ? ' · today' : '') + '</span><h2 style="font-size:22px">' + esc(dayFocus(d)) + '</h2>' +
+    (pr.total ? '<p class="note" style="font-size:13px">' + pr.done + ' of ' + pr.total + ' done today' + (pr.kcal ? ' · −' + fmt(pr.kcal) + ' kcal' : '') + '</p>' : '') +
+    (rest ? '<p class="note" style="font-size:13px">Rest day. Stretch, hydrate, nap like a cat.</p>' : !day.ex.length ? '<p class="note" style="font-size:13px">No exercise list for ' + DAY_FULL[d] + ' in the sheet yet.</p>' : '') +
+    (d !== todayAbbr() ? '<p class="note">Ticking logs it to today (' + fmtDay(dayKey()) + ').</p>' : '') + '</section>';
+  day.ex.forEach(function (ex, i) {
+    var v = exVals(ex), done = !!planEntry(ex.key), k = exKcal(ex, v), f = function (fld, label, val, mode) {
+      return '<div class="field"><label for="pf-' + i + '-' + fld + '">' + label + '</label><input id="pf-' + i + '-' + fld + '" data-in="pl" data-i="' + i + '" data-f="' + fld + '" inputmode="' + (mode || 'numeric') + '" value="' + esc(v[fld]) + '"></div>';
+    };
+    var fields = ex.hold ? f('sets', 'Sets', v.sets) + f('secs', 'Seconds', v.secs) :
+      (ex.w.t !== 'bw' ? '<div class="field"><label for="pf-' + i + '-wt">Weight <button class="unit" data-act="punit" data-i="' + i + '" aria-label="Switch weight unit">' + v.unit + '</button></label><input id="pf-' + i + '-wt" data-in="pl" data-i="' + i + '" data-f="wt" inputmode="decimal" placeholder="–" value="' + esc(v.wt) + '"></div>' : '') +
+      f('sets', 'Sets', v.sets) + f('reps', 'Reps', v.reps);
+    html += '<section class="card pex' + (done ? ' done' : '') + '"><div class="between" style="align-items:flex-start">' +
+      '<div style="min-width:0"><b class="nm">' + esc(ex.name) + '</b>' + (ex.core ? ' <span class="chip">Core</span>' : '') + '<br><small class="muted">' + esc(ex.sr) + (ex.note ? ' · ' + esc(ex.note) : '') + '</small></div>' +
+      '<button class="pcheck' + (done ? ' on' : '') + '" data-act="ptick" data-i="' + i + '" aria-pressed="' + done + '" aria-label="Mark ' + esc(ex.name) + ' done">' + TICK + '</button></div>' +
+      '<div class="grid3">' + fields + '</div>' +
+      '<div class="between"><span class="note" id="pk-' + i + '">≈ ' + fmt(k) + ' kcal' + (ex.each ? ' (both sides)' : '') + '</span>' +
+      (ex.link ? '<a class="link" href="' + esc(ex.link) + '" target="_blank" rel="noopener">▶ How to</a>' : '') + '</div></section>';
+  });
+  if (day.cardio) {
+    var cv = cardioVals(d), cdone = !!planEntry(d + '|cardio'), ck = cardioKcal(cv);
+    html += '<section class="card pex' + (cdone ? ' done' : '') + '"><div class="between" style="align-items:flex-start"><div><b class="nm">Cardio</b><br><small class="muted">' + esc(day.cardio) + '</small></div>' +
+      '<button class="pcheck' + (cdone ? ' on' : '') + '" data-act="ptick" data-i="c" aria-pressed="' + cdone + '" aria-label="Mark cardio done">' + TICK + '</button></div>' +
+      '<div class="chips" style="margin:0 -14px;padding:0 14px">' + Object.keys(CARDIO).map(function (t) { var on = cv.type === t; return '<button class="fchip' + (on ? ' on' : '') + '" data-act="ctype" data-v="' + t + '" aria-pressed="' + on + '">' + CARDIO[t].label + '</button>'; }).join('') + '</div>' +
+      '<div class="grid3"><div class="field"><label for="pf-c-mins">Minutes</label><input id="pf-c-mins" data-in="pl" data-i="c" data-f="mins" inputmode="numeric" value="' + esc(cv.mins) + '"></div></div>' +
+      '<span class="note" id="pk-c">≈ ' + fmt(ck) + ' kcal</span></section>';
+  }
+  html += '<p class="note" style="text-align:center">Did something else? Log it in <button class="link" data-act="workout" style="font-size:12px">Workout</button> · <button class="link" data-act="psync" style="font-size:12px">Refresh from sheet</button></p>';
+  el.innerHTML = html;
+}
+function refreshBar() { var s = $('#barSlot'); if (s) s.innerHTML = bar({}); }
+function planItem(i) {
+  var d = PL.day;
+  if (i === 'c') { var cv = cardioVals(d), c = CARDIO[cv.type] || CARDIO.other; return { key: d + '|cardio', name: c.label, detail: 'Plan · ' + num(cv.mins) + ' min', kcal: cardioKcal(cv) }; }
+  var ex = PLAN[d].ex[+i], v = exVals(ex);
+  return { key: ex.key, name: ex.name, detail: exDetail(ex, v), kcal: exKcal(ex, v) };
+}
+function togglePlan(i) {
+  var it = planItem(i), day = getDay(), e = planEntry(it.key), oldNet = totals().net;
+  if (e) { day.work = day.work.filter(function (x) { return x !== e; }); save(); renderPlanBody(); refreshBar(); toast('Unticked · removed from today’s log'); return; }
+  if (!(it.kcal > 0)) return toast('Check the numbers first');
+  day.work.push({ id: uid(), ts: Date.now(), name: it.name, detail: it.detail, kcal: it.kcal, plan: it.key });
+  save(); renderPlanBody(); refreshBar();
+  requestAnimationFrame(function () { burnFx(oldNet); });
+  var pr = planProgress(PL.day);
+  toast((pr.done === pr.total ? 'Plan complete! Gym cat is proud' : pick(['Ticked', 'Nice one', 'One down', 'Zoomies achieved'], it.key + pr.done)) + ' · −' + fmt(it.kcal) + ' kcal');
+}
+function planInput(i, fld, val) {
+  var key = i === 'c' ? PL.day + '|cardio' : PLAN[PL.day].ex[+i].key;
+  db.planEdits[key] = db.planEdits[key] || {}; db.planEdits[key][fld] = val;
+  var it = planItem(i), e = planEntry(key), el = $('#pk-' + i);
+  if (el) el.textContent = '≈ ' + fmt(it.kcal) + ' kcal' + (i !== 'c' && PLAN[PL.day].ex[+i].each ? ' (both sides)' : '');
+  if (e && it.kcal > 0) { e.kcal = it.kcal; e.detail = it.detail; e.name = it.name; refreshBar(); }
+  save();
+}
+
 /* ================= Excel export ================= */
 function exportExcel() {
   if (!window.XLSX) return toast('Excel tool didn’t load — open once with internet');
@@ -659,6 +876,18 @@ document.addEventListener('click', function (e) {
     case 'home': go('#/'); break;
     case 'food': go('#/food'); break;
     case 'workout': go('#/workout'); break;
+    case 'plan': PL.day = null; go('#/plan'); break;
+    case 'pday': PL.day = b.dataset.v; renderPlanDays(); renderPlanBody(); break;
+    case 'ptick': togglePlan(b.dataset.i); break;
+    case 'psync': syncPlan(true); break;
+    case 'ctype': planInput('c', 'type', b.dataset.v); renderPlanBody(); break;
+    case 'punit': {
+      e.preventDefault();
+      var pex = PLAN[PL.day].ex[+b.dataset.i], pv = exVals(pex), nu = pv.unit === 'kg' ? 'lb' : 'kg', pw = num(pv.wt);
+      db.liftUnit = nu; planInput(b.dataset.i, 'unit', nu);
+      if (pw > 0) planInput(b.dataset.i, 'wt', String(round1(nu === 'lb' ? pw / LB : pw * LB)));
+      renderPlanBody(); break;
+    }
     case 'setup': setupUnit = null; go('#/setup'); break;
     case 'sunit': {
       var inp = $('#sw'), v = num(inp.value), was = setupUnit;
@@ -748,6 +977,7 @@ document.addEventListener('input', function (e) {
   }
   else if (k === 'wq') { W.raw = e.target.value; W.sel = null; W.custom = false; renderWBody(); }
   else if (k.indexOf('w-') === 0) { W.inp[k.slice(2)] = e.target.value; updateEstimate(); }
+  else if (k === 'pl') planInput(e.target.dataset.i, e.target.dataset.f, e.target.value);
 });
 document.addEventListener('keydown', function (e) {
   if (e.key === 'Enter' && e.target.id === 'q' && A && A.results[0]) { e.target.blur(); selectFood(A.results[0]); }
@@ -755,7 +985,9 @@ document.addEventListener('keydown', function (e) {
 });
 
 /* test hook (harmless) */
-window.__cc = { db: function () { return db; }, parseQuery: parseQuery, portionsFor: portionsFor, foods: FOODS, dayKey: dayKey };
+window.__cc = { db: function () { return db; }, parseQuery: parseQuery, portionsFor: portionsFor, foods: FOODS, dayKey: dayKey, plan: function () { return PLAN; }, parsePlan: parsePlan };
 
 render();
+syncPlan(false);
+document.addEventListener('visibilitychange', function () { if (!document.hidden && (!db.plan || Date.now() - db.plan.at > 30 * 60e3)) syncPlan(false); });
 })();

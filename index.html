@@ -23,7 +23,7 @@
   --bg:#FFF7F8;--card:#fff;--line:#F3D9E0;--ink:#3A2E33;--muted:#6B5E63;
   --pink:#E9799A;--pink-ink:#C2456B;--pink-deep:#9E3355;--pink-soft:#FDE7EC;
   --green:#6CC58F;--green-ink:#2F7A52;--green-soft:#EAF5EE;--green-ghost:#CBEBD7;
-  --peach:#F4B183;--peach-ink:#9A5B2A;--track:#F1ECEE;
+  --peach:#F4B183;--peach-ink:#9A5B2A;--track:#F1ECEE;--teal-soft:#E3EFF0;--teal-ink:#2E5A5F;
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;background:var(--bg);color:var(--ink);font-family:Nunito,system-ui,-apple-system,sans-serif;-webkit-text-size-adjust:100%}
@@ -48,7 +48,19 @@ p{margin:0}
 .goal-link{margin-top:8px;text-align:left;font-size:14px;line-height:1.4;color:var(--muted)}
 .goal-link u{text-decoration-color:var(--line);text-underline-offset:3px}
 .tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
-.tile{border-radius:26px;padding:20px 18px;height:180px;display:flex;flex-direction:column;justify-content:space-between;text-align:left}
+.tile{border-radius:26px;padding:16px 16px 18px;height:180px;display:flex;flex-direction:column;justify-content:space-between;text-align:left}
+.tile-img{width:84px;height:84px;border-radius:20px;object-fit:cover;background:#fff;display:block;flex:none}
+.tile.wide{height:auto;flex-direction:row;align-items:center;gap:16px;padding:14px 16px}
+.plan-prog{display:block;margin-top:2px;font-weight:800;color:var(--teal-ink)!important}
+.hcat{width:48px;height:48px;border-radius:14px;object-fit:cover;flex:none}
+.pex{padding:14px;display:flex;flex-direction:column;gap:12px;transition:background-color .2s,border-color .2s}
+.pex.done{background:var(--green-soft);border-color:#BFE3CC}
+.pex .nm{font-size:16px}
+.pex .field label{min-height:26px;display:flex;align-items:center}
+.pcheck{width:44px;height:44px;border-radius:50%;border:2px solid var(--line);background:#fff;color:#D9C9CF;display:flex;align-items:center;justify-content:center;flex:none}
+.pcheck.on{background:var(--green);border-color:var(--green);color:#fff}
+.unit{font-size:12px;font-weight:800;color:var(--pink-ink);background:var(--pink-soft);border-radius:8px;padding:2px 7px;margin-left:4px;min-height:24px}
+.today-dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--pink);vertical-align:middle;margin-left:2px}
 .tile .ic{width:56px;height:56px;border-radius:18px;background:#fff;display:flex;align-items:center;justify-content:center}
 .tile b{display:block;font-family:Fredoka,sans-serif;font-size:26px;font-weight:600}
 .tile small{font-size:13px;color:var(--muted)}
@@ -148,6 +160,7 @@ p{margin:0}
 <main id="app"></main>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 <script src="data.js"></script>
+<script src="plan.js"></script>
 <script src="xlsx.mini.min.js"></script>
 <script src="app.js"></script>
 <script>

@@ -17,6 +17,9 @@ Open the link in **Safari**, then tap **Share → Add to Home Screen → Add**. 
 - Calories burnt by walking and running use the ACSM treadmill equations (speed + incline). Other cardio uses MET values. Strength exercises combine time, MET and the work done lifting the weight. All results are estimates.
 - **Excel** creates `calorie-log-YYYY-MM-DD.xlsx` with two sheets: Food (with calories and protein) and Workout. It also works as a backup.
 
+## Workout plan
+The **Workout plan** menu reads the `Gym` tab of her Google Sheet (see `plan.js` for the link) every time the app opens online, with a built-in copy for offline use. Each day lists the sheet's exercises with editable weight, sets and reps. Ticking one logs it to today's workout log with calories burnt, and unticking removes it. Edit the sheet to change the plan or add reel links: keep each day's block titled with the weekday (e.g. `Friday: Legs`) and the columns as Exercise / Sets × Reps / Link.
+
 ## Updating
 Edit the files and push. The app picks up changes the next time it's opened with internet, and fully applies them on the open after that.
 
