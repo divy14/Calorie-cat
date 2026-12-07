@@ -249,7 +249,7 @@ function viewHome() {
   return '<div class="screen">' +
     '<div class="between"><span class="pill">' + fmtDay(dayKey()) + '</span><button class="excel" data-act="excel" aria-label="Export log to Excel">' + I.excel + 'Excel</button></div>' + banner +
     '<section class="card hello"><div><h1>Hello<span style="color:var(--pink)">!</span></h1>' +
-    '<button class="goal-link" data-act="setup" aria-label="Edit weight and goal">Goal today · <u>' + fmt(db.settings.goal) + ' kcal</u><br>+50 wiggle room</button></div>' + cat('happy', 112) + '</section>' +
+    '<button class="goal-link" data-act="setup" aria-label="Edit weight and goal">Goal today · <u>' + fmt(db.settings.goal) + ' kcal</u><br>+50 wiggle room</button></div><img class="hello-img" src="img-hello.webp" alt="">' + '</section>' +
     '<nav class="tiles">' +
     '<button class="tile" data-act="food" style="background:var(--pink-soft)"><img class="tile-img" src="img-food.jpg" alt=""><span><b>Food</b><small>' + (d.food.length ? meals + (meals === 1 ? ' meal' : ' meals') + ' · ' + fmt(totals().eaten) + ' kcal' : 'Nothing yet') + '</small></span></button>' +
     '<button class="tile" data-act="workout" style="background:var(--green-soft)"><img class="tile-img" src="img-workout.jpg" alt=""><span><b>Workout</b><small>' + (d.work.length ? d.work.length + ' today · −' + fmt(totals().burnt) + ' kcal' : 'Nothing yet') + '</small></span></button>' +
